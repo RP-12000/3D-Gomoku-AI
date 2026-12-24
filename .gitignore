@@ -1,0 +1,7 @@
+.venv/
+.idea/
+__pycache__/
+*.pt
+!best_net.pt
+gobang_zero.py
+vs_gobang.py

@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>9×9 五子棋 AI</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #eef0f1; --surface: #ffffff; --line: #dcdfe1; --ink: #191919; --ink-2: #5f6468;
+  --series: #257de0; --press: #e6eefa; --bad: #c62f30;
+  --wood: #dfb06a; --wood-edge: #c9954b; --grid: #6d4a1c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #111213; --surface: #191919; --line: #34373a; --ink: #efefef; --ink-2: #a2a6a9;
+    --series: #338ced; --press: #1d2e42; --bad: #eb6263;
+    --wood: #c4934f; --wood-edge: #a37535; --grid: #4a3010;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, "Microsoft YaHei", "PingFang SC", sans-serif; }
+header { display: flex; align-items: center; gap: 20px; padding: 10px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
+h1 { font-size: 16px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 8px; }
+button, select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; min-height: 36px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--series); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+.group { display: inline-flex; }
+.group button { border-radius: 0; margin-left: -1px; }
+.group button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.group button:last-child { border-radius: 0 6px 6px 0; }
+.group button[aria-pressed="true"] { background: var(--press); border-color: var(--series); position: relative; font-weight: 600; }
+
+main { max-width: 1240px; margin: 0 auto; padding: 20px 24px; }
+#play { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; align-items: start; }
+#boardBox { width: min(100%, calc(100vh - 170px)); min-width: 300px; margin: 0 auto; }
+#status { font-size: 18px; font-weight: 600; min-height: 28px; margin-bottom: 10px; }
+#status.error { color: var(--bad); font-size: 15px; }
+#board { display: block; width: 100%; touch-action: manipulation; }
+.cell { fill: transparent; }
+.cell.open { cursor: pointer; }
+.cell:focus { outline: none; }
+.cell.open:focus-visible { stroke: var(--series); stroke-width: 3; }
+.ghost { opacity: 0; pointer-events: none; }
+.cell.open:hover + .ghost { opacity: .45; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
+.setup { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; }
+.setup select { width: 100%; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.note { color: var(--ink-2); font-size: 13px; margin: 8px 0 0; }
+.bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; border: 1px solid var(--ink-2); background: #fafafa; }
+.bar i { display: block; background: #1b1b1b; transition: width .25s; }
+.ends { display: flex; justify-content: space-between; font-size: 13px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { font-weight: 400; color: var(--ink-2); font-size: 13px; text-align: right; padding: 2px 0 4px; }
+td { text-align: right; padding: 4px 0; border-top: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+#thoughts { margin-top: 8px; }
+#thoughts tr.chosen td { font-weight: 600; }
+
+#train .top { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: baseline; margin-bottom: 14px; }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.chart { position: relative; margin: 0; }
+.chart b { font-size: 24px; font-weight: 600; }
+.chart svg { display: block; width: 100%; height: 190px; overflow: visible; }
+.chart text, #curve text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.axis { stroke: var(--line); stroke-width: 1; }
+.guide { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 4; }
+.trace { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
+.hair { stroke: var(--ink-2); stroke-width: 1; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 13px; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
+#curve { display: block; width: 100%; height: 100px; margin-top: 6px; overflow: visible; }
+.scroll { max-height: 340px; overflow: auto; }
+.scroll th, .scroll td { padding-right: 14px; }
+details { margin-top: 14px; }
+summary { cursor: pointer; }
+@media (max-width: 940px) {
+  #play { grid-template-columns: minmax(0, 1fr); }
+  #boardBox { width: 100%; max-width: 640px; }
+  .charts { grid-template-columns: minmax(0, 1fr); }
+  header, main { padding-left: 16px; padding-right: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>9×9 五子棋 AI</h1>
+  <div class="group" id="tabs">
+    <button data-tab="play" aria-pressed="true">下棋</button>
+    <button data-tab="train" aria-pressed="false">训练曲线</button>
+  </div>
+</header>
+
+<main id="play">
+  <div id="boardBox">
+    <div id="status" role="status">正在连接……</div>
+    <svg id="board" viewBox="0 0 1000 1000" aria-label="棋盘"></svg>
+  </div>
+  <div>
+    <section class="panel">
+      <div class="setup">
+        <label for="black">黑棋（先走）</label><select id="black"></select>
+        <label for="white">白棋</label><select id="white"></select>
+        <label for="sims">每步搜索</label>
+        <select id="sims">
+          <option value="50">50 次</option>
+          <option value="200">200 次</option>
+          <option value="800" selected>800 次</option>
+          <option value="3000">3000 次</option>
+          <option value="10000">10000 次</option>
+        </select>
+      </div>
+      <div class="row">
+        <button id="new">新的一局</button>
+        <button id="undo">悔棋</button>
+        <button id="hint">提示</button>
+        <button id="pause" hidden>暂停</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>AI 估计的赢面（曲线是黑棋的）</h2>
+      <div class="bar"><i id="barBlack" style="width:50%"></i></div>
+      <div class="ends"><span id="pBlack">黑棋 –</span><span id="pWhite">白棋 –</span></div>
+      <svg id="curve" viewBox="0 0 366 100" aria-label="每一步之后黑棋的赢面"></svg>
+    </section>
+
+    <section class="panel">
+      <h2 id="thoughtTitle">AI 的想法</h2>
+      <div class="group" id="layer">
+        <button data-layer="visits" aria-pressed="true">搜索后</button>
+        <button data-layer="priors" aria-pressed="false">直觉</button>
+        <button data-layer="none" aria-pressed="false">不显示</button>
+      </div>
+      <table id="thoughts" hidden>
+        <thead><tr><th>位置（行, 列）</th><th>直觉</th><th>搜索后</th><th>赢面</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="note" id="thoughtNote">AI 走一步以后，这里会列出它考虑过的位置。棋盘上的蓝圈越大，它越想走那里。</p>
+    </section>
+  </div>
+</main>
+
+<main id="train" hidden>
+  <div class="top"><strong id="trainHead"></strong><span class="note" id="trainNote" style="margin:0"></span></div>
+  <div class="charts" id="charts"></div>
+  <details class="panel" id="logBox"><summary>看表格</summary><div class="scroll"><table id="log"><thead></thead><tbody></tbody></table></div></details>
+</main>
+
+<script>
+"use strict";
+const SIZE = 9, HUMAN = "human", BLACK = 1, WHITE = -1;
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+function svg(parent, tag, attrs, text) {
+  const el = document.createElementNS(NS, tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  if (text !== undefined) el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function cell(row, text, tag = "td") { const c = document.createElement(tag); c.textContent = text; row.append(c); return c; }
+const percent = x => x > 0 && x < .005 ? "<1%" : Math.round(100 * x) + "%";
+const place = a => `(${Math.floor(a / SIZE)}, ${a % SIZE})`;
+const colourName = c => c === BLACK ? "黑棋" : "白棋";
+const label = name => name === HUMAN ? "我" : name === "pure" ? "纯 MCTS（第 2 课）" : name.startsWith("gobang_zero") ? `原作者的网络（${name.match(/\d+/)} 盘）` : name;
+
+// ---------------------------------------------------------------- 棋局
+let moves = [];          // 从第一步开始的所有 action
+let result = null;       // 结束以后是 {winner}
+let thought = null;      // 最近一次搜索的结果，画蓝圈用
+let values = [];         // values[n]：棋盘上有 n 颗子时，搜索认为黑棋的价值
+let layer = "visits";
+let ticket = 0;          // 每次改变局面就加 1，旧的回答来晚了就不理它
+let busy = false, paused = false, error = "";
+
+const turn = () => moves.length % 2 === 0 ? BLACK : WHITE;
+const playerOf = colour => $(colour === BLACK ? "black" : "white").value;
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
+async function ask(body) {
+  const response = await fetch("/analyse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await response.json();
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+function explain(e) {
+  return e instanceof TypeError ? "连不上后台。请重新运行 play_ui.py，再刷新这个网页。" : "后台出错了：" + e.message;
+}
+
+/** 检查胜负；如果轮到 AI，就让它走，一直走到轮到人为止。 */
+async function advance() {
+  const mine = ++ticket;
+  error = ""; busy = false;
+  try {
+    while (true) {
+      const name = playerOf(turn()), ai = name !== HUMAN && !paused;
+      busy = ai;
+      draw();
+      const both = playerOf(BLACK) !== HUMAN && playerOf(WHITE) !== HUMAN;
+      const [answer] = await Promise.all([
+        ask({ moves, player: ai ? name : null, sims: +$("sims").value }),
+        wait(ai && moves.length ? (both ? 700 : 250) : 0)]);
+      if (mine !== ticket) return;
+      if (answer.over) {
+        result = answer; busy = false;
+        values[moves.length] = answer.winner;
+        return draw();
+      }
+      if (!ai) { busy = false; return draw(); }
+      remember(answer, name, false);
+      // 两个 AI 对下时，前 4 步按搜索次数随机选，不然每一局都一模一样
+      moves.push(both && moves.length < 4 ? pick(answer.visits) : answer.action);
+    }
+  } catch (e) {
+    if (mine !== ticket) return;
+    busy = false; error = explain(e); draw();
+  }
+}
+function pick(weights) {
+  let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < weights.length; i++) if ((r -= weights[i]) < 0) return i;
+  return weights.indexOf(Math.max(...weights));
+}
+function remember(answer, name, isHint) {
+  thought = { ...answer, name, isHint, at: moves.length, colour: turn() };
+  values[moves.length] = answer.black_value;
+}
+function humanPlays(action) {
+  if (busy || result || playerOf(turn()) !== HUMAN || moves.includes(action)) return;
+  if (thought && thought.isHint) thought = null;
+  moves.push(action);
+  advance();
+}
+function newGame() { moves = []; values = []; result = null; thought = null; paused = false; advance(); }
+function undo() {
+  // 退到上一次轮到人走的时候；没有人在下，就退一步
+  const people = [BLACK, WHITE].some(c => playerOf(c) === HUMAN);
+  do { moves.pop(); } while (people && moves.length && playerOf(turn()) !== HUMAN);
+  values.length = Math.min(values.length, moves.length + 1);
+  result = null; thought = null;
+  if (!people) paused = true;
+  advance();
+}
+async function hint() {
+  const mine = ++ticket;
+  const name = [playerOf(-turn()), playerOf(turn())].find(n => n !== HUMAN) || $("black").options[1].value;
+  busy = true; error = ""; draw();
+  try {
+    const answer = await ask({ moves, player: name, sims: +$("sims").value });
+    if (mine !== ticket) return;
+    remember(answer, name, true);
+  } catch (e) { if (mine !== ticket) return; error = explain(e); }
+  busy = false; draw();
+}
+
+// ---------------------------------------------------------------- 画棋盘
+const X = i => 100 + i * 100, STONE = 43;
+function winningLine() {
+  if (!result || !result.winner) return [];
+  const colour = new Map(moves.map((a, i) => [a, i % 2]));
+  const last = moves[moves.length - 1], row = Math.floor(last / SIZE), col = last % SIZE;
+  for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    const line = [last];
+    for (const s of [-1, 1])
+      for (let r = row + s * dr, c = col + s * dc; r >= 0 && r < SIZE && c >= 0 && c < SIZE && colour.get(r * SIZE + c) === colour.get(last); r += s * dr, c += s * dc)
+        line.push(r * SIZE + c);
+    if (line.length >= 5) return line;
+  }
+  return [];
+}
+function drawBoard() {
+  const box = $("board"), focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.action : null;
+  box.replaceChildren();
+  const defs = svg(box, "defs", {});
+  for (const [id, a, b] of [["stoneB", "#6a6a6a", "#0c0c0c"], ["stoneW", "#ffffff", "#cfcfcf"]]) {
+    const g = svg(defs, "radialGradient", { id, cx: ".35", cy: ".3", r: ".75" });
+    svg(g, "stop", { offset: "0", "stop-color": a }); svg(g, "stop", { offset: "1", "stop-color": b });
+  }
+  svg(box, "rect", { x: 2, y: 2, width: 996, height: 996, rx: 14, fill: "var(--wood)", stroke: "var(--wood-edge)", "stroke-width": 4 });
+  for (let i = 0; i < SIZE; i++) {
+    svg(box, "path", { d: `M${X(0)} ${X(i)}H${X(8)}M${X(i)} ${X(0)}V${X(8)}`, stroke: "var(--grid)", "stroke-width": 2.5, "stroke-linecap": "square" });
+    for (const p of [{ x: 30, y: X(i) + 9 }, { x: X(i), y: 39 }])
+      svg(box, "text", { ...p, "text-anchor": "middle", "font-size": 26, fill: "var(--grid)" }, i);
+  }
+  svg(box, "circle", { cx: X(4), cy: X(4), r: 8, fill: "var(--grid)" });
+
+  const taken = new Set(moves), myTurn = !busy && !result && !error && playerOf(turn()) === HUMAN;
+  const weights = thought && layer !== "none" ? thought[layer] : null;
+  if (weights) {
+    const top = Math.max(...weights);
+    weights.forEach((w, a) => {
+      if (w < .01 || taken.has(a)) return;
+      const cx = X(a % SIZE), cy = X(Math.floor(a / SIZE));
+      svg(box, "circle", { cx, cy, r: 16 + 26 * Math.sqrt(w / top), fill: "#1767c2", "fill-opacity": .55 + .35 * w / top });
+      if (w >= .03) svg(box, "text", { x: cx, y: cy + 9, "text-anchor": "middle", "font-size": 26, "font-weight": 600, fill: "#fff" }, Math.round(100 * w));
+    });
+  }
+  const line = new Set(winningLine());
+  moves.forEach((a, i) => {
+    const cx = X(a % SIZE), cy = X(Math.floor(a / SIZE)), black = i % 2 === 0;
+    svg(box, "circle", { cx: cx + 3, cy: cy + 5, r: STONE, fill: "#000", "fill-opacity": .22 });
+    svg(box, "circle", { cx, cy, r: STONE, fill: black ? "url(#stoneB)" : "url(#stoneW)" });
+    if (line.has(a)) svg(box, "circle", { cx, cy, r: STONE - 2, fill: "none", stroke: "#e0322f", "stroke-width": 7 });
+    else if (i === moves.length - 1) svg(box, "circle", { cx, cy, r: 11, fill: "#e0322f" });
+  });
+  for (let a = 0; a < SIZE * SIZE; a++) {
+    if (taken.has(a)) continue;
+    const cx = X(a % SIZE), cy = X(Math.floor(a / SIZE));
+    const c = svg(box, "circle", { cx, cy, r: 48, class: "cell" + (myTurn ? " open" : ""), "data-action": a });
+    if (!myTurn) continue;
+    for (const [k, v] of Object.entries({ role: "button", tabindex: 0, "aria-label": `第 ${Math.floor(a / SIZE)} 行第 ${a % SIZE} 列` })) c.setAttribute(k, v);
+    svg(box, "circle", { cx, cy, r: STONE, class: "ghost", fill: turn() === BLACK ? "url(#stoneB)" : "url(#stoneW)" });
+    if (String(a) === focused) c.focus();
+  }
+}
+
+// ---------------------------------------------------------------- 画右边
+function drawCurve() {
+  const box = $("curve"), W = 366, H = 100, left = 42, right = 40, top = 6, bottom = 20;
+  box.replaceChildren();
+  const last = Math.max(moves.length, 10);
+  const x = n => left + (W - left - right) * n / last, y = v => top + (H - top - bottom) * (1 - v) / 2;
+  for (const [v, t] of [[1, "100%"], [0, "50%"], [-1, "0%"]]) {
+    svg(box, "line", { x1: left, x2: W - right, y1: y(v), y2: y(v), class: v ? "axis" : "guide" });
+    svg(box, "text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, t);
+  }
+  svg(box, "text", { x: left, y: H - 4 }, "开局");
+  svg(box, "text", { x: W - right, y: H - 4, "text-anchor": "end" }, `第 ${last} 步`);
+  const points = [];
+  values.forEach((v, n) => { if (v !== undefined && n <= moves.length) points.push([x(n), y(v), v]); });
+  if (!points.length) return;
+  svg(box, "path", { d: "M" + points.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L"), class: "trace" });
+  const [px, py, v] = points[points.length - 1];
+  svg(box, "circle", { cx: px, cy: py, r: 5, class: "dot" });
+  svg(box, "text", { x: px + 9, y: py + 4 }, percent((v + 1) / 2));
+}
+function drawPanel() {
+  let shown;
+  values.forEach((v, n) => { if (v !== undefined && n <= moves.length) shown = v; });
+  const p = shown === undefined ? null : (shown + 1) / 2;
+  $("barBlack").style.width = (p === null ? 50 : 100 * p) + "%";
+  $("pBlack").textContent = "黑棋 " + (p === null ? "–" : percent(p));
+  $("pWhite").textContent = "白棋 " + (p === null ? "–" : percent(1 - p));
+  drawCurve();
+
+  $("thoughts").hidden = !thought;
+  document.querySelector('[data-layer="priors"]').disabled = !!thought && !thought.priors;
+  if (!thought) {
+    $("thoughtTitle").textContent = "AI 的想法";
+    $("thoughtNote").textContent = "AI 走一步以后，这里会列出它考虑过的位置。棋盘上的蓝圈越大，它越想走那里。";
+    return;
+  }
+  $("thoughtTitle").textContent = thought.isHint ? `提示：如果 AI 执${thought.colour === BLACK ? "黑" : "白"}` : `AI 走第 ${thought.at + 1} 步时的想法`;
+  $("thoughtNote").textContent = `${label(thought.name)}，搜索 ${thought.sims} 次，用了 ${thought.seconds.toFixed(1)} 秒。`
+    + (thought.priors ? "直觉是网络看一眼的判断，搜索后是真正拿来走棋的。" : "纯 MCTS 没有网络，所以没有直觉。");
+  const body = $("thoughts").tBodies[0];
+  body.replaceChildren();
+  const order = thought.visits.map((v, a) => a).filter(a => thought.visits[a] > 0).sort((a, b) => thought.visits[b] - thought.visits[a]);
+  for (const a of order.slice(0, 5)) {
+    const row = body.insertRow();
+    if (a === (thought.isHint ? thought.action : moves[thought.at])) row.className = "chosen";
+    cell(row, place(a));
+    cell(row, thought.priors ? percent(thought.priors[a]) : "–");
+    cell(row, percent(thought.visits[a]));
+    cell(row, percent((thought.q[a] + 1) / 2));
+  }
+}
+function draw() {
+  const status = $("status"), who = turn(), name = playerOf(who);
+  const both = playerOf(BLACK) !== HUMAN && playerOf(WHITE) !== HUMAN;
+  status.className = error ? "error" : "";
+  if (error) status.textContent = error;
+  else if (result) status.textContent = result.winner ? `${colourName(result.winner)}赢了（${label(playerOf(result.winner))}），共 ${moves.length} 步` : "平局，棋盘下满了";
+  else if (busy) status.textContent = name === HUMAN ? "正在想提示……" : `${colourName(who)}（${label(name)}）正在想……`;
+  else if (name === HUMAN) status.textContent = `轮到你走，你执${who === BLACK ? "黑" : "白"}`;
+  else status.textContent = "已暂停";
+  $("undo").disabled = !moves.length;
+  $("hint").disabled = busy || !!result || name !== HUMAN;
+  $("pause").hidden = !both || !!result;
+  $("pause").textContent = paused ? "继续" : "暂停";
+  drawBoard(); drawPanel();
+}
+
+// ---------------------------------------------------------------- 训练曲线
+const CHARTS = [
+  { key: "exam", name: "考卷得分", unit: "满分 40", min: 0, max: 40, ticks: [0, 20, 40], show: v => v.toFixed(0) },
+  { key: "policy_loss", name: "策略损失", unit: "乱猜约是 4.39", show: v => v.toFixed(2) },
+  { key: "black_score", name: "自我对弈中黑棋的得分", unit: "虚线是 50%", min: 0, max: 1, ticks: [0, .5, 1], guide: .5, show: v => Math.round(100 * v) + "%" },
+  { key: "moves", name: "平均一盘的步数", unit: "", min: 0, show: v => v.toFixed(0) },
+];
+const HEADS = { round: "轮", moves: "平均步数", black_score: "黑棋得分", policy_loss: "策略损失", value_loss: "价值损失", exam: "考卷", match: "对最好的网络", seconds: "秒" };
+function niceTicks(lo, hi) {
+  const step = [.1, .2, .5, 1, 2, 5, 10, 20, 50].find(s => (hi - lo) / s <= 4) || 100, out = [];
+  for (let v = Math.floor(lo / step + 1e-9) * step; out.push(+v.toFixed(6)), v < hi - 1e-9; v += step);
+  return out;
+}
+function lineChart(spec, rows) {
+  const box = document.createElement("figure");
+  box.className = "panel chart";
+  const data = rows.filter(r => r[spec.key] !== null && r[spec.key] !== undefined).map(r => [r.round, r[spec.key]]);
+  const title = document.createElement("h2"); title.textContent = spec.name; box.append(title);
+  if (!data.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = "还没有数据"; box.append(p); return box; }
+  const big = document.createElement("b"), unit = document.createElement("span");
+  big.textContent = spec.show(data[data.length - 1][1]); unit.className = "note"; unit.textContent = `  第 ${data[data.length - 1][0]} 轮` + (spec.unit ? "，" + spec.unit : "");
+  box.append(big, unit);
+  const W = 560, H = 190, left = 40, right = 14, top = 14, bottom = 24;
+  const s = svg(box, "svg", { viewBox: `0 0 ${W} ${H}`, "aria-label": `${spec.name}随训练轮数的变化` });
+  const ys = data.map(d => d[1]);
+  const ticks = spec.ticks || niceTicks(spec.min ?? Math.min(...ys), Math.max(...ys));
+  const lo = ticks[0], hi = ticks[ticks.length - 1], end = Math.max(rows[rows.length - 1].round, 2);
+  const x = n => left + (W - left - right) * (n - 1) / (end - 1), y = v => top + (H - top - bottom) * (hi - v) / (hi - lo);
+  for (const t of ticks) {
+    svg(s, "line", { x1: left, x2: W - right, y1: y(t), y2: y(t), class: t === spec.guide ? "guide" : "axis" });
+    svg(s, "text", { x: left - 8, y: y(t) + 4, "text-anchor": "end" }, spec.key === "black_score" ? spec.show(t) : +t.toFixed(2));
+  }
+  svg(s, "text", { x: left, y: H - 4 }, "第 1 轮");
+  svg(s, "text", { x: W - right, y: H - 4, "text-anchor": "end" }, `第 ${end} 轮`);
+  svg(s, "path", { d: "M" + data.map(d => x(d[0]).toFixed(1) + " " + y(d[1]).toFixed(1)).join("L"), class: "trace" });
+  const lastPoint = data[data.length - 1];
+  svg(s, "circle", { cx: x(lastPoint[0]), cy: y(lastPoint[1]), r: 4.5, class: "dot" });
+  const hair = svg(s, "line", { y1: top, y2: H - bottom, class: "hair", visibility: "hidden" });
+  const dot = svg(s, "circle", { r: 5, class: "dot", visibility: "hidden" });
+  const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; box.append(tip);
+  s.addEventListener("pointermove", e => {
+    const r = s.getBoundingClientRect(), k = Math.min(r.width / W, r.height / H), offset = (r.width - W * k) / 2;
+    const at = (e.clientX - r.left - offset) / k;
+    const d = data.reduce((a, b) => Math.abs(x(b[0]) - at) < Math.abs(x(a[0]) - at) ? b : a);
+    for (const [k2, v] of Object.entries({ x1: x(d[0]), x2: x(d[0]), visibility: "visible" })) hair.setAttribute(k2, v);
+    for (const [k2, v] of Object.entries({ cx: x(d[0]), cy: y(d[1]), visibility: "visible" })) dot.setAttribute(k2, v);
+    tip.hidden = false;
+    tip.textContent = `${spec.show(d[1])}　第 ${d[0]} 轮`;
+    const boxRect = box.getBoundingClientRect();
+    const tx = r.left - boxRect.left + offset + x(d[0]) * k, flip = tx > boxRect.width - 150;
+    tip.style.left = flip ? "auto" : tx + 12 + "px";
+    tip.style.right = flip ? boxRect.width - tx + 12 + "px" : "auto";
+    tip.style.top = r.top - boxRect.top + y(d[1]) * k - 34 + "px";
+  });
+  s.addEventListener("pointerleave", () => { tip.hidden = true; hair.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+  return box;
+}
+let shownRounds = -1;
+async function loadLog() {
+  let log;
+  try { log = await (await fetch("/log")).json(); if (log.error) throw new Error(log.error); }
+  catch (e) { $("trainHead").textContent = explain(e); return; }
+  const rows = log.rows;
+  if (!rows.length) { $("trainHead").textContent = "还没有训练记录。先运行 train.py，每完成一轮这里就会更新。"; return; }
+  const recent = rows.slice(-5), speed = recent.reduce((a, r) => a + r.seconds, 0) / recent.length;
+  $("trainHead").textContent = `已训练 ${rows.length} 轮，约 ${rows.length * log.games_per_round} 盘`;
+  $("trainNote").textContent = `最近每轮约 ${Math.round(speed)} 秒。上一次更新在 ${log.age < 90 ? Math.round(log.age) + " 秒" : log.age < 5400 ? Math.round(log.age / 60) + " 分钟" : Math.round(log.age / 3600) + " 小时"}前`
+    + (log.age > 5 * speed + 60 ? "，训练应该已经停了。" : "。");
+  if (rows.length === shownRounds) return;
+  shownRounds = rows.length;
+  $("charts").replaceChildren(...CHARTS.map(c => lineChart(c, rows)));
+  const head = $("log").tHead, body = $("log").tBodies[0];
+  head.replaceChildren(); body.replaceChildren();
+  const h = head.insertRow(); for (const k in HEADS) cell(h, HEADS[k], "th");
+  for (const r of [...rows].reverse()) {
+    const row = body.insertRow();
+    for (const k in HEADS) cell(row, r[k] === null ? "" : k === "black_score" || k === "match" ? Math.round(100 * r[k]) + "%" : k.endsWith("loss") ? r[k].toFixed(3) : r[k]);
+  }
+}
+
+// ---------------------------------------------------------------- 按钮
+$("tabs").addEventListener("click", e => {
+  const tab = e.target.dataset.tab; if (!tab) return;
+  for (const b of $("tabs").children) b.setAttribute("aria-pressed", b === e.target);
+  $("play").hidden = tab !== "play"; $("train").hidden = tab !== "train";
+  if (tab === "train") loadLog();
+});
+setInterval(() => { if (!$("train").hidden && !document.hidden) loadLog(); }, 5000);
+$("layer").addEventListener("click", e => {
+  if (!e.target.dataset.layer) return;
+  layer = e.target.dataset.layer;
+  for (const b of $("layer").children) b.setAttribute("aria-pressed", b === e.target);
+  draw();
+});
+$("board").addEventListener("click", e => { if (e.target.dataset.action) humanPlays(+e.target.dataset.action); });
+$("board").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset.action) { e.preventDefault(); humanPlays(+e.target.dataset.action); } });
+$("new").addEventListener("click", newGame);
+$("undo").addEventListener("click", undo);
+$("hint").addEventListener("click", hint);
+$("pause").addEventListener("click", () => { paused = !paused; advance(); });
+for (const id of ["black", "white"]) $(id).addEventListener("change", () => { paused = false; if (!result) advance(); else draw(); });
+
+(async () => {
+  try {
+    const names = await (await fetch("/players")).json();
+    for (const id of ["black", "white"]) for (const n of [HUMAN, ...names]) $(id).add(new Option(label(n), n));
+    $("white").value = names[0];
+  } catch (e) { error = explain(e); }
+  error ? ($("status").textContent = error, $("status").className = "error") : advance();
+})();
+</script>
+</body>
+</html>
