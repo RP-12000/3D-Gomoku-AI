@@ -52,6 +52,8 @@ main { max-width: 1240px; margin: 0 auto; padding: 20px 24px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
 .setup { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; }
 .setup select { width: 100%; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--series); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .note { color: var(--ink-2); font-size: 13px; margin: 8px 0 0; }
 .bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; border: 1px solid var(--ink-2); background: #fafafa; }
@@ -117,6 +119,8 @@ summary { cursor: pointer; }
           <option value="3000">3000 次</option>
           <option value="10000">10000 次</option>
         </select>
+        <label for="vcf">连续冲四检查</label>
+        <label class="check"><input type="checkbox" id="vcf" checked> AI 搜索时带上（第 7 课）</label>
       </div>
       <div class="row">
         <button id="new">新的一局</button>
@@ -207,7 +211,7 @@ async function advance() {
       draw();
       const both = playerOf(BLACK) !== HUMAN && playerOf(WHITE) !== HUMAN;
       const [answer] = await Promise.all([
-        ask({ moves, player: ai ? name : null, sims: +$("sims").value }),
+        ask({ moves, player: ai ? name : null, sims: +$("sims").value, vcf: $("vcf").checked }),
         wait(ai && moves.length ? (both ? 700 : 250) : 0)]);
       if (mine !== ticket) return;
       if (answer.over) {
@@ -255,7 +259,7 @@ async function hint() {
   const name = [playerOf(-turn()), playerOf(turn())].find(n => n !== HUMAN) || $("black").options[1].value;
   busy = true; error = ""; draw();
   try {
-    const answer = await ask({ moves, player: name, sims: +$("sims").value });
+    const answer = await ask({ moves, player: name, sims: +$("sims").value, vcf: $("vcf").checked });
     if (mine !== ticket) return;
     remember(answer, name, true);
   } catch (e) { if (mine !== ticket) return; error = explain(e); }
@@ -360,7 +364,8 @@ function drawPanel() {
     return;
   }
   $("thoughtTitle").textContent = thought.isHint ? `提示：如果 AI 执${thought.colour === BLACK ? "黑" : "白"}` : `AI 走第 ${thought.at + 1} 步时的想法`;
-  $("thoughtNote").textContent = `${label(thought.name)}，搜索 ${thought.sims} 次，用了 ${thought.seconds.toFixed(1)} 秒。`
+  $("thoughtNote").textContent = `${label(thought.name)}，搜索 ${thought.sims} 次，用了 ${thought.seconds.toFixed(1)} 秒，${thought.vcf ? "带" : "不带"}连续冲四检查。`
+    + (thought.forced ? "找到了连续冲四：从这一步开始步步冲四，一直到赢。" : "")
     + (thought.priors ? "直觉是网络看一眼的判断，搜索后是真正拿来走棋的。" : "纯 MCTS 没有网络，所以没有直觉。");
   const body = $("thoughts").tBodies[0];
   body.replaceChildren();
@@ -393,11 +398,12 @@ function draw() {
 // ---------------------------------------------------------------- 训练曲线
 const CHARTS = [
   { key: "exam", name: "考卷得分", unit: "满分 40", min: 0, max: 40, ticks: [0, 20, 40], show: v => v.toFixed(0) },
+  { key: "old", name: "对第 100 轮旧网络的得分", unit: "虚线是 50%", min: 0, max: 1, ticks: [0, .5, 1], guide: .5, show: v => Math.round(100 * v) + "%" },
   { key: "policy_loss", name: "策略损失", unit: "乱猜约是 4.39", show: v => v.toFixed(2) },
   { key: "black_score", name: "自我对弈中黑棋的得分", unit: "虚线是 50%", min: 0, max: 1, ticks: [0, .5, 1], guide: .5, show: v => Math.round(100 * v) + "%" },
   { key: "moves", name: "平均一盘的步数", unit: "", min: 0, show: v => v.toFixed(0) },
 ];
-const HEADS = { round: "轮", moves: "平均步数", black_score: "黑棋得分", policy_loss: "策略损失", value_loss: "价值损失", exam: "考卷", match: "对最好的网络", seconds: "秒" };
+const HEADS = { round: "轮", moves: "平均步数", black_score: "黑棋得分", policy_loss: "策略损失", value_loss: "价值损失", exam: "考卷", old: "对旧网络", match: "对最好的网络", lr: "学习率", seconds: "秒" };
 function niceTicks(lo, hi) {
   const step = [.1, .2, .5, 1, 2, 5, 10, 20, 50].find(s => (hi - lo) / s <= 4) || 100, out = [];
   for (let v = Math.floor(lo / step + 1e-9) * step; out.push(+v.toFixed(6)), v < hi - 1e-9; v += step);
@@ -420,7 +426,7 @@ function lineChart(spec, rows) {
   const x = n => left + (W - left - right) * (n - 1) / (end - 1), y = v => top + (H - top - bottom) * (hi - v) / (hi - lo);
   for (const t of ticks) {
     svg(s, "line", { x1: left, x2: W - right, y1: y(t), y2: y(t), class: t === spec.guide ? "guide" : "axis" });
-    svg(s, "text", { x: left - 8, y: y(t) + 4, "text-anchor": "end" }, spec.key === "black_score" ? spec.show(t) : +t.toFixed(2));
+    svg(s, "text", { x: left - 8, y: y(t) + 4, "text-anchor": "end" }, spec.max === 1 ? spec.show(t) : +t.toFixed(2));
   }
   svg(s, "text", { x: left, y: H - 4 }, "第 1 轮");
   svg(s, "text", { x: W - right, y: H - 4, "text-anchor": "end" }, `第 ${end} 轮`);
@@ -447,7 +453,7 @@ function lineChart(spec, rows) {
   s.addEventListener("pointerleave", () => { tip.hidden = true; hair.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
   return box;
 }
-let shownRounds = -1;
+let shownRounds = "";
 async function loadLog() {
   let log;
   try { log = await (await fetch("/log")).json(); if (log.error) throw new Error(log.error); }
@@ -455,18 +461,19 @@ async function loadLog() {
   const rows = log.rows;
   if (!rows.length) { $("trainHead").textContent = "还没有训练记录。先运行 train.py，每完成一轮这里就会更新。"; return; }
   const recent = rows.slice(-5), speed = recent.reduce((a, r) => a + r.seconds, 0) / recent.length;
-  $("trainHead").textContent = `已训练 ${rows.length} 轮，约 ${rows.length * log.games_per_round} 盘`;
+  $("trainHead").textContent = `${log.name}：已训练 ${rows.length} 轮，约 ${rows.length * log.games_per_round} 盘`;
   $("trainNote").textContent = `最近每轮约 ${Math.round(speed)} 秒。上一次更新在 ${log.age < 90 ? Math.round(log.age) + " 秒" : log.age < 5400 ? Math.round(log.age / 60) + " 分钟" : Math.round(log.age / 3600) + " 小时"}前`
     + (log.age > 5 * speed + 60 ? "，训练应该已经停了。" : "。");
-  if (rows.length === shownRounds) return;
-  shownRounds = rows.length;
-  $("charts").replaceChildren(...CHARTS.map(c => lineChart(c, rows)));
+  if (log.name + rows.length === shownRounds) return;
+  shownRounds = log.name + rows.length;
+  $("charts").replaceChildren(...CHARTS.filter(c => c.key in rows[0]).map(c => lineChart(c, rows)));
   const head = $("log").tHead, body = $("log").tBodies[0];
   head.replaceChildren(); body.replaceChildren();
-  const h = head.insertRow(); for (const k in HEADS) cell(h, HEADS[k], "th");
+  const keys = Object.keys(HEADS).filter(k => k in rows[0]), h = head.insertRow();
+  for (const k of keys) cell(h, HEADS[k], "th");
   for (const r of [...rows].reverse()) {
     const row = body.insertRow();
-    for (const k in HEADS) cell(row, r[k] === null ? "" : k === "black_score" || k === "match" ? Math.round(100 * r[k]) + "%" : k.endsWith("loss") ? r[k].toFixed(3) : r[k]);
+    for (const k of keys) cell(row, r[k] === null ? "" : k === "black_score" || k === "match" || k === "old" ? Math.round(100 * r[k]) + "%" : k.endsWith("loss") ? r[k].toFixed(3) : r[k]);
   }
 }
 

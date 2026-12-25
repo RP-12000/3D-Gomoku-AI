@@ -14,7 +14,7 @@ cd "C:\Users\kelvi\PycharmProjects\3D Gomoku AI"
 .venv\Scripts\python.exe check_board.py
 ```
 
-## 六节课
+## 八节课
 
 每一课只加一个零件，并且先单独测对，再装到一起。旧项目最大的困难是所有零件一起跑，结果不对时不知道该怪谁。
 
@@ -26,6 +26,8 @@ cd "C:\Users\kelvi\PycharmProjects\3D Gomoku AI"
 | 4 | 网络 + MCTS 自我对弈，生成训练数据 `self_play.py` | `check_self_play.py` 全部通过：胜负视角、8 种对称都正确 |
 | 5 | 训练循环和评估 `train.py` | `check_train.py` 全部通过，运行 `train.py` 后考卷稳定在 36/40 以上 |
 | 6 | 正式比赛 `arena.py`，人机对弈 `play_net.py` | `check_arena.py` 全部通过，`arena.py` 里执黑执白都稳定赢第 2 课的纯 MCTS |
+| 7 | 连续冲四检查 `vcf.py` | `check_vcf.py` 全部通过，带上检查以后，对原作者的 4400 盘模型得分明显超过 50% |
+| 8 | 2 万参数的小网络 `small_net.py`、`self_play_vcf.py`、`train_small.py` | `check_small.py` 全部通过，运行 `train_small.py` 练 80 轮后，双方都带检查时，对原作者的 4400 盘模型得分超过 55% |
 
 第一步整体完成的标准：执黑和执白都算，训练后的 AI 稳定战胜第 2 课的纯 MCTS。只赢随机对手不算数。
 
