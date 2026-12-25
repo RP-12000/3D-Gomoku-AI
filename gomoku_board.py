@@ -1,12 +1,10 @@
-"""五子棋棋盘（无禁手）。第 1 课的作业文件：把 4 个 TODO 写完。
+"""五子棋棋盘（无禁手）。
 
-约定（后面每一课都靠它，请先读懂）：
+约定（其他文件都靠它）：
     黑棋 = +1，白棋 = -1，空 = 0
     stones[row, col] 存棋子
     action 是 0 ~ size*size-1 的整数，action = row * size + col
     current_player 永远表示“接下来轮到谁走”
-
-写完一个 TODO 就运行一次 check_board.py，它会告诉你对不对。
 """
 import numpy as np
 
@@ -26,8 +24,6 @@ class GomokuBoard:
         self.current_player = BLACK
         self.last_action = None
         self.move_count = 0
-
-    # ---------- 下面三个已经写好，可以直接用 ----------
 
     def copy(self) -> "GomokuBoard":
         """复制棋盘。MCTS 每次模拟都要复制一次，所以只复制必要的东西。"""
@@ -49,8 +45,6 @@ class GomokuBoard:
             row = " ".join(symbols[int(v)] for v in self.stones[r])
             lines.append(f"{r} {row}")
         return "\n".join(lines)
-
-    # ---------- 下面四个由你来写 ----------
 
     def is_legal(self, action: int) -> bool:
         """action 在棋盘范围内，并且那个位置是空的，才返回 True。"""

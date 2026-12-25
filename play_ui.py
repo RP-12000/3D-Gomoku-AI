@@ -19,10 +19,9 @@ from pathlib import Path
 import torch
 
 from gomoku_board import GomokuBoard
-from policy_value_net import make_net_evaluator
+from policy_value_net import load_net, make_net_evaluator
 from search import best_action, make_rollout_evaluator, run_search
 from self_play import visit_policy
-from small_net import load_any_net
 from train import C_PUCT, GAMES_PER_ROUND, LOG
 from vcf import Position, find_vcf, with_vcf
 
@@ -34,9 +33,8 @@ except ModuleNotFoundError:
     HAS_GOBANG = False
 
 FOLDER = Path(__file__).parent
-SMALL_LOG = FOLDER / "small_log.csv"      # 第 8 课 train_small.py 的训练记录
 PORT = 8765
-PURE_MCTS = "pure"      # 第 2 课的纯 MCTS，没有网络
+PURE_MCTS = "pure"      # 纯 MCTS，没有网络
 MAX_SIMS = 20000
 
 search_lock = threading.Lock()      # 一次只做一个搜索
@@ -44,9 +42,10 @@ loaded = {}                         # 文件名 -> (修改时间, evaluate)
 
 
 def list_players() -> list:
-    """可以选的 AI：文件夹里所有的网络，再加上纯 MCTS。small_best.pt 和 best_net.pt 排在最前面。"""
+    """可以选的 AI：文件夹里所有的网络，再加上纯 MCTS。ivan 排在最前面，新版本在旧版本前面。"""
     names = [p.name for p in FOLDER.glob("*.pt") if HAS_GOBANG or not p.name.startswith("gobang_zero")]
-    names.sort(key=lambda n: (n != "small_best.pt", n != "best_net.pt", n))
+    names.sort(reverse=True)
+    names.sort(key=lambda n: not n.startswith("ivan"))
     return names + [PURE_MCTS]
 
 
@@ -61,7 +60,7 @@ def get_evaluate(name: str):
     if original:
         load, wrap, c_puct = load_gobang, make_gobang_evaluator, GOBANG_C_PUCT
     else:
-        load, wrap, c_puct = load_any_net, make_net_evaluator, C_PUCT
+        load, wrap, c_puct = load_net, make_net_evaluator, C_PUCT
     modified = path.stat().st_mtime_ns
     if name not in loaded or loaded[name][0] != modified:
         # 先一次读进内存，文件马上就关掉，不会妨碍 train.py 保存新的网络
@@ -110,19 +109,16 @@ def analyse(request: dict) -> dict:
 
 
 def read_log() -> dict:
-    """读训练记录。train.py 和 train_small.py 的都有时，读最近更新的那一份。空着的格子变成 None。"""
-    logs = [path for path in (LOG, SMALL_LOG) if path.exists()]
-    if not logs:
+    """读训练记录，空着的格子变成 None。"""
+    if not LOG.exists():
         return {"rows": [], "games_per_round": GAMES_PER_ROUND, "age": None}
-    log = max(logs, key=lambda path: path.stat().st_mtime)
 
     def number(text):
         return float(text) if text not in ("", "nan", None) else None
 
-    with log.open(encoding="utf-8", newline="") as f:
+    with LOG.open(encoding="utf-8", newline="") as f:
         rows = [{key: number(value) for key, value in row.items()} for row in csv.DictReader(f)]
-    return {"rows": rows, "games_per_round": GAMES_PER_ROUND, "age": time.time() - log.stat().st_mtime,
-            "name": "小网络" if log == SMALL_LOG else "第 5 课的网络"}
+    return {"rows": rows, "games_per_round": GAMES_PER_ROUND, "age": time.time() - LOG.stat().st_mtime}
 
 
 class Handler(BaseHTTPRequestHandler):

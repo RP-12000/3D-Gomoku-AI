@@ -1,18 +1,15 @@
-"""自我对弈，产生训练数据。第 4 课的作业文件：把 5 个 TODO 写完。
+"""自我对弈，产生训练数据。
 
 一条训练数据是 (planes, pi, z)：
     planes  当时的局面，就是 board.get_planes()
     pi      搜索之后，每个位置的搜索次数比例（比网络的直觉更可靠，所以拿来当老师）
     z       这盘棋最后的输赢，视角是【当时轮到走的人】
-
-写完一个 TODO 就运行一次 check_self_play.py。
 """
 import numpy as np
-from numpy import signedinteger
-from numpy._typing import _32Bit, _64Bit
 
 from gomoku_board import GomokuBoard
 from search import Node, run_search
+from vcf import Position, find_vcf, with_vcf
 
 
 def with_root_noise(evaluate, rng: np.random.Generator, alpha: float = 0.15, fraction: float = 0.25):
@@ -52,6 +49,7 @@ def visit_policy(root: Node, size: int) -> np.ndarray:
             pi[action] = child.visits / total_visits
     return pi
 
+
 def choose_action(pi: np.ndarray, move_count: int, rng: np.random.Generator, n_random_moves: int = 8) -> int:
     """前 n_random_moves 步按 pi 的概率随机选，让每盘棋不一样；之后都选 pi 最大的。"""
     if move_count < n_random_moves:
@@ -59,21 +57,40 @@ def choose_action(pi: np.ndarray, move_count: int, rng: np.random.Generator, n_r
     else:
         return int(np.argmax(pi))
 
-def play_game(evaluate, n_sims: int, rng: np.random.Generator, size: int = 9, n_in_row: int = 5, c_puct: float = 2.5) -> list:
+
+def random_start(rng: np.random.Generator) -> GomokuBoard:
+    """空棋盘上随机放 0 到 2 颗子。"""
+    board = GomokuBoard()
+    for action in rng.choice(81, int(rng.integers(0, 3)), replace=False):
+        board.play(int(action))
+    return board
+
+
+def play_game(evaluate, n_sims: int, rng: np.random.Generator, c_puct: float = 2.5, board: GomokuBoard = None) -> list:
     """自己和自己下一整盘，返回 [(planes, pi, z), ...]，每一步一条。
 
-    每一步：搜索（根上加噪声），得到 pi，记下这一步的数据，选一步棋走。
-    下完以后才知道输赢，再回头给每一步填上 z。
+    evaluate 是网络原来的 evaluate，还没有带检查。
+    board 是开局，没有给就用 random_start(rng)。
+
+    每一步按这个顺序：
+        1. 棋局已经结束：停。赢家看 game_result()
+        2. 轮到的人有连续冲四：停。赢家就是他。这个局面不用搜索，也不放进数据
+        3. 其他情况：搜索（带检查，根上再加噪声），得到 pi，记下数据，选一步走
+    最后回头给每条数据填上 z，视角还是【当时轮到走的人】。
     """
-    board = GomokuBoard(size=size, n_in_row=n_in_row)
+    board = board or random_start(rng)
     games = []
+    terminated = False
     while True:
         if board.game_result()[0]:
             break
+        if find_vcf(Position(board), board.current_player) is not None:
+            terminated = True
+            break
         # 搜索得到 pi
-        noisy_evaluate = with_root_noise(evaluate, rng)
-        root = run_search(board, noisy_evaluate, n_sims, c_puct = c_puct)
-        pi = visit_policy(root, size)
+        noisy_evaluate = with_vcf(with_root_noise(evaluate, rng))
+        root = run_search(board, noisy_evaluate, n_sims, c_puct=c_puct)
+        pi = visit_policy(root, board.size)
 
         # 记录当前局面和策略
         planes = board.get_planes()
@@ -84,10 +101,14 @@ def play_game(evaluate, n_sims: int, rng: np.random.Generator, size: int = 9, n_
         board.play(action)
 
     # 回填输赢结果
-    is_over, winner = board.game_result()
-    assert is_over, "游戏应该结束了"
+    if terminated:
+        winner = board.current_player
+    else:
+        is_over, winner = board.game_result()
+        assert is_over, "游戏应该结束了"
     new_games = [(planes, pi, winner * player) for planes, pi, player in games]
     return new_games
+
 
 def augment(planes: np.ndarray, pi: np.ndarray) -> list:
     """返回 8 个 (planes, pi)：4 种旋转，每种再加上左右翻转。

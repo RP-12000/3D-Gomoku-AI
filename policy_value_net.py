@@ -1,18 +1,16 @@
-"""策略价值网络。第 3 课的作业文件：把 4 个 TODO 写完。
+"""策略价值网络，只有 19,794 个参数。
 
 网络看一个局面，同时回答两个问题：
     策略 log_p：每个位置有多值得下（对数概率，形状 (B, size*size)）
     价值 v    ：对【接下来轮到走的人】有多好，-1 到 +1（形状 (B,)）
 
-B 是一批里有多少个局面。写完一个 TODO 就运行一次 check_net.py。
+B 是一批里有多少个局面。两个头都用 1×1 卷积和全局池化，没有看整个棋盘的全连接层，
+所以参数很少，而且同一份权重可以用在任何大小的棋盘上。
 """
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-
-# ---------- 下面两个积木来自你的旧代码，写法是对的，直接保留 ----------
 
 class ConvBlock(nn.Module):
     def __init__(self, in_channels: int, out_channels: int, kernel_size: int):
@@ -38,38 +36,55 @@ class ResBlock(nn.Module):
         return F.relu(out + x)
 
 
-class PolicyValueNet(nn.Module):
-    def __init__(self, size: int = 9, channels: int = 64, n_blocks: int = 3):
-        super().__init__()
-        # 把配置和权重存在一起，以后加载时就不会对不上
-        self.config = {"size": size, "channels": channels, "n_blocks": n_blocks}
-        cells = size * size
+def global_pool(x: torch.Tensor) -> torch.Tensor:
+    """把整张棋盘缩成几个数。输入 (B, C, H, W)，返回 (B, 2C)。
 
-        self.stem = ConvBlock(3, channels, 3)                                       # (B, 3, 9, 9) 变成 (B, 64, 9, 9)
+    前 C 个：每个通道在整张棋盘上的平均值（大概有多少）
+    后 C 个：每个通道在整张棋盘上的最大值（有没有）
+    """
+    avg = F.adaptive_avg_pool2d(x, (1, 1)).squeeze(-1).squeeze(-1)
+    max_val = F.adaptive_max_pool2d(x, (1, 1)).squeeze(-1).squeeze(-1)
+    return torch.cat([avg, max_val], dim=1)
+
+
+class PolicyValueNet(nn.Module):
+    def __init__(self, channels: int = 16, n_blocks: int = 3, head: int = 32):
+        super().__init__()
+        self.config = {"channels": channels, "n_blocks": n_blocks, "head": head}
+
+        self.stem = ConvBlock(3, channels, 3)                                       # (B, 3, 9, 9) 变成 (B, 16, 9, 9)
         self.blocks = nn.Sequential(*[ResBlock(channels) for _ in range(n_blocks)])  # 形状不变
 
-        self.policy_conv = ConvBlock(channels, 2, 1)     # (B, 2, 9, 9)
-        self.policy_fc = nn.Linear(2 * cells, cells)     # (B, 81)
+        self.policy_conv = nn.Conv2d(channels, head, 1)      # (B, 32, 9, 9)
+        self.policy_pool = nn.Linear(2 * head, head)         # (B, 64) 变成 (B, 32)
+        self.policy_out = nn.Conv2d(head, 1, 1)              # (B, 1, 9, 9)
 
-        self.value_conv = ConvBlock(channels, 1, 1)      # (B, 1, 9, 9)
-        self.value_fc1 = nn.Linear(cells, 64)            # (B, 64)
-        self.value_fc2 = nn.Linear(64, 1)                # (B, 1)
+        self.value_conv = nn.Conv2d(channels, head, 1)       # (B, 32, 9, 9)
+        self.value_fc1 = nn.Linear(2 * head, head)           # (B, 64) 变成 (B, 32)
+        self.value_fc2 = nn.Linear(head, 1)                  # (B, 1)
 
     def forward(self, x: torch.Tensor) -> tuple:
-        """输入 (B, 3, size, size)，返回 (log_p, v)。
+        """输入 (B, 3, H, W)，返回 (log_p, v)，形状 (B, H*W) 和 (B,)。
 
         主干：stem，然后 blocks
-        策略头：policy_conv，展平，policy_fc，最后 F.log_softmax(..., dim=1)
-        价值头：value_conv，展平，value_fc1，relu，value_fc2，tanh，最后把形状 (B, 1) 变成 (B,)
-        两个头都从主干的输出开始。
+
+        策略头：
+            1. p = policy_conv，再 relu
+            2. g = policy_pool(global_pool(p))，形状 (B, 32)：整张棋盘的情况
+            3. 把 g 加到 p 的每一格上，再 relu。要先把 g 变成 (B, 32, 1, 1)，加的时候会自动铺满 9×9
+            4. policy_out，展平成 (B, H*W)，最后 F.log_softmax(..., dim=1)
+
+        价值头：
+            value_conv，relu，global_pool，value_fc1，relu，value_fc2，tanh，最后变成 (B,)
         """
         x = self.stem(x)
         x = self.blocks(x)
-        # 策略头
-        log_p = F.log_softmax(self.policy_fc(self.policy_conv(x).view(-1, 2 * self.config["size"] ** 2)), dim=1)
-        # 价值头
-        v = torch.tanh(self.value_fc2(F.relu(self.value_fc1(self.value_conv(x).view(-1, self.config["size"] ** 2)))))
-        return log_p, v.squeeze(1)
+        p = F.relu(self.policy_conv(x))
+        g = self.policy_pool(global_pool(p)).unsqueeze(-1).unsqueeze(-1)
+        p = F.relu(p + g)
+        log_p = F.log_softmax(self.policy_out(p).flatten(1), dim=1)
+        v = torch.tanh(self.value_fc2(F.relu(self.value_fc1(global_pool(F.relu(self.value_conv(x))))))).flatten(0)
+        return log_p, v
 
 
 def compute_loss(log_p: torch.Tensor, v: torch.Tensor, pi: torch.Tensor, z: torch.Tensor) -> tuple:
@@ -102,7 +117,7 @@ def train_step(net: PolicyValueNet, optimizer, planes: torch.Tensor, pi: torch.T
 
 
 def make_net_evaluator(net: PolicyValueNet):
-    """返回一个 evaluate(board)，可以直接交给第 2 课的 run_search 使用。"""
+    """返回一个 evaluate(board)，可以直接交给 run_search 使用。"""
 
     def evaluate(board) -> tuple:
         """返回 (priors, value)。
@@ -128,10 +143,8 @@ def make_net_evaluator(net: PolicyValueNet):
     return evaluate
 
 
-# ---------- 下面已经写好，可以直接用 ----------
-
-def make_optimizer(net: PolicyValueNet, lr: float = 2e-3):
-    return torch.optim.Adam(net.parameters(), lr=lr, weight_decay=1e-4)
+def count_parameters(net: nn.Module) -> int:
+    return sum(p.numel() for p in net.parameters())
 
 
 def save_net(net: PolicyValueNet, path) -> None:
@@ -139,6 +152,7 @@ def save_net(net: PolicyValueNet, path) -> None:
 
 
 def load_net(path) -> PolicyValueNet:
+    """path 可以是文件名，也可以是已经读进内存的文件。"""
     data = torch.load(path, map_location="cpu", weights_only=True)
     net = PolicyValueNet(**data["config"])
     net.load_state_dict(data["weights"])

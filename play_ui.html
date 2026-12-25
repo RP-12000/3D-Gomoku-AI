@@ -120,7 +120,7 @@ summary { cursor: pointer; }
           <option value="10000">10000 次</option>
         </select>
         <label for="vcf">连续冲四检查</label>
-        <label class="check"><input type="checkbox" id="vcf" checked> AI 搜索时带上（第 7 课）</label>
+        <label class="check"><input type="checkbox" id="vcf" checked> AI 搜索时带上</label>
       </div>
       <div class="row">
         <button id="new">新的一局</button>
@@ -175,7 +175,7 @@ function cell(row, text, tag = "td") { const c = document.createElement(tag); c.
 const percent = x => x > 0 && x < .005 ? "<1%" : Math.round(100 * x) + "%";
 const place = a => `(${Math.floor(a / SIZE)}, ${a % SIZE})`;
 const colourName = c => c === BLACK ? "黑棋" : "白棋";
-const label = name => name === HUMAN ? "我" : name === "pure" ? "纯 MCTS（第 2 课）" : name.startsWith("gobang_zero") ? `原作者的网络（${name.match(/\d+/)} 盘）` : name;
+const label = name => name === HUMAN ? "我" : name === "pure" ? "纯 MCTS" : name.startsWith("gobang_zero") ? `原作者的网络（${name.match(/\d+/)} 盘）` : name.startsWith("ivan") ? name.replace(".pt", "").replace("_", " ") : name;
 
 // ---------------------------------------------------------------- 棋局
 let moves = [];          // 从第一步开始的所有 action
@@ -397,13 +397,12 @@ function draw() {
 
 // ---------------------------------------------------------------- 训练曲线
 const CHARTS = [
-  { key: "exam", name: "考卷得分", unit: "满分 40", min: 0, max: 40, ticks: [0, 20, 40], show: v => v.toFixed(0) },
-  { key: "old", name: "对第 100 轮旧网络的得分", unit: "虚线是 50%", min: 0, max: 1, ticks: [0, .5, 1], guide: .5, show: v => Math.round(100 * v) + "%" },
+  { key: "match", name: "对当时最好的网络的得分", unit: "虚线是 50%", min: 0, max: 1, ticks: [0, .5, 1], guide: .5, show: v => Math.round(100 * v) + "%" },
   { key: "policy_loss", name: "策略损失", unit: "乱猜约是 4.39", show: v => v.toFixed(2) },
   { key: "black_score", name: "自我对弈中黑棋的得分", unit: "虚线是 50%", min: 0, max: 1, ticks: [0, .5, 1], guide: .5, show: v => Math.round(100 * v) + "%" },
   { key: "moves", name: "平均一盘的步数", unit: "", min: 0, show: v => v.toFixed(0) },
 ];
-const HEADS = { round: "轮", moves: "平均步数", black_score: "黑棋得分", policy_loss: "策略损失", value_loss: "价值损失", exam: "考卷", old: "对旧网络", match: "对最好的网络", lr: "学习率", seconds: "秒" };
+const HEADS = { round: "轮", moves: "平均步数", black_score: "黑棋得分", policy_loss: "策略损失", value_loss: "价值损失", match: "对最好的网络", lr: "学习率", seconds: "秒" };
 function niceTicks(lo, hi) {
   const step = [.1, .2, .5, 1, 2, 5, 10, 20, 50].find(s => (hi - lo) / s <= 4) || 100, out = [];
   for (let v = Math.floor(lo / step + 1e-9) * step; out.push(+v.toFixed(6)), v < hi - 1e-9; v += step);
@@ -453,7 +452,7 @@ function lineChart(spec, rows) {
   s.addEventListener("pointerleave", () => { tip.hidden = true; hair.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
   return box;
 }
-let shownRounds = "";
+let shownRounds = 0;
 async function loadLog() {
   let log;
   try { log = await (await fetch("/log")).json(); if (log.error) throw new Error(log.error); }
@@ -461,11 +460,11 @@ async function loadLog() {
   const rows = log.rows;
   if (!rows.length) { $("trainHead").textContent = "还没有训练记录。先运行 train.py，每完成一轮这里就会更新。"; return; }
   const recent = rows.slice(-5), speed = recent.reduce((a, r) => a + r.seconds, 0) / recent.length;
-  $("trainHead").textContent = `${log.name}：已训练 ${rows.length} 轮，约 ${rows.length * log.games_per_round} 盘`;
+  $("trainHead").textContent = `已训练 ${rows.length} 轮，约 ${rows.length * log.games_per_round} 盘`;
   $("trainNote").textContent = `最近每轮约 ${Math.round(speed)} 秒。上一次更新在 ${log.age < 90 ? Math.round(log.age) + " 秒" : log.age < 5400 ? Math.round(log.age / 60) + " 分钟" : Math.round(log.age / 3600) + " 小时"}前`
     + (log.age > 5 * speed + 60 ? "，训练应该已经停了。" : "。");
-  if (log.name + rows.length === shownRounds) return;
-  shownRounds = log.name + rows.length;
+  if (rows.length === shownRounds) return;
+  shownRounds = rows.length;
   $("charts").replaceChildren(...CHARTS.filter(c => c.key in rows[0]).map(c => lineChart(c, rows)));
   const head = $("log").tHead, body = $("log").tBodies[0];
   head.replaceChildren(); body.replaceChildren();
@@ -473,7 +472,7 @@ async function loadLog() {
   for (const k of keys) cell(h, HEADS[k], "th");
   for (const r of [...rows].reverse()) {
     const row = body.insertRow();
-    for (const k of keys) cell(row, r[k] === null ? "" : k === "black_score" || k === "match" || k === "old" ? Math.round(100 * r[k]) + "%" : k.endsWith("loss") ? r[k].toFixed(3) : r[k]);
+    for (const k of keys) cell(row, r[k] === null ? "" : k === "black_score" || k === "match" ? Math.round(100 * r[k]) + "%" : k.endsWith("loss") ? r[k].toFixed(3) : r[k]);
   }
 }
 

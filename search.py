@@ -1,13 +1,11 @@
-"""蒙特卡洛树搜索（MCTS）。第 2 课的作业文件：把 4 个 TODO 写完。
+"""蒙特卡洛树搜索（MCTS）。
 
-全文件只有一条视角约定，请先记住：
+全文件只有一条视角约定：
 
     value 永远表示“在这个局面里，接下来轮到谁走，对谁有多好”：+1 必胜，-1 必败，0 平。
     Node 里的 value_sum 表示“对走出这一步的人有多好”，因为是走这一步的人在做选择。
 
-这两个人正好是对手，所以从 value 记到 Node 时要取反。旧代码错的就是这里。
-
-写完一个 TODO 就运行一次 check_search.py。
+这两个人正好是对手，所以从 value 记到 Node 时要取反。
 """
 import math
 
@@ -82,7 +80,7 @@ def run_search(board: GomokuBoard, evaluate, n_sims: int = 1000, c_puct: float =
     evaluate(board) 返回 (priors, value)：
         priors  长度 size*size 的数组，每个 action 的先验概率
         value   视角是 board.current_player
-    这一课的 evaluate 用随机模拟。第 4 课换成神经网络，这个函数一个字都不用改。
+    evaluate 可以是神经网络，也可以是下面的随机模拟。
     """
     root = Node(prior=1.0)
     for _ in range(n_sims):
@@ -110,10 +108,8 @@ def run_search(board: GomokuBoard, evaluate, n_sims: int = 1000, c_puct: float =
     return root
 
 
-# ---------- 下面已经写好，可以直接用 ----------
-
 def make_rollout_evaluator(seed=None):
-    """这一课的 evaluate：每个合法位置的先验都一样，价值来自一局随机模拟。"""
+    """不用网络的 evaluate：每个合法位置的先验都一样，价值来自一局随机模拟。"""
     rng = np.random.default_rng(seed)
 
     def evaluate(board):
